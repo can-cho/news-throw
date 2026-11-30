@@ -122,7 +122,7 @@
   <div class="chip"><b>🤏 집기</b> 엄지·검지를 붙여 카드 잡기</div>
   <div class="chip"><b>💨 던지기</b> 왼쪽 보관 · 오른쪽 버리기</div>
   <div class="chip"><b>🖐 펼치기</b> 손을 쫙 펴면 카드 부채</div>
-  <div class="chip"><b>✊ 주먹</b> 0.7초 자세히 · <b>✌ 브이</b> 0.9초 보관함</div>
+  <div class="chip"><b>✊ 주먹</b> 0.7초 자세히 · <b>🖐 자세히 상태에서 펴기</b> 0.9초 원문 · <b>✌ 브이</b> 0.9초 보관함</div>
   <div class="chip"><b>키보드</b> ← 보관 · → 버리기 · Space · Enter · B · D(진단)</div>
 </div>
 <div id="flash"></div>
@@ -306,7 +306,7 @@ document.addEventListener("keydown", (e) => {
     case "ArrowUp": e.preventDefault(); prev(); break;
     case " ": e.preventDefault(); keep(); break;
     case "Delete": discard(); break;
-    case "Enter": toggleDetail(); break;
+    case "Enter": if (detailOpen) openOriginal(); else toggleDetail(); break;
     case "b": case "B": toggleDrawer(); break;
     case "d": case "D": toggleDev(); break;
   }
@@ -372,7 +372,13 @@ let hands = null, stream = null, running = false, seen = false;
 let sx = 0.5, sy = 0.5;
 let pinchOn = false, dragging = false, pinchStartedOnCard = false;
 let trail = [];
-let fistT = null, vT = null, cooldownUntil = 0, fanOn = false;
+let fistT = null, vT = null, cooldownUntil = 0, fanOn = false, palmT = null;
+
+// 원문 기사 열기 (자세히 보기 상태에서 손바닥 0.9초)
+function openOriginal() {
+  const a = currentArticle();
+  if (a && a.url && a.url !== "#") { window.open(a.url, "_blank", "noopener"); flash("원문을 새 탭에서 열었습니다"); }
+}
 let lastDev = 0;
 
 function setStatus(t) { statusEl.textContent = t; }
@@ -480,6 +486,15 @@ function onResults(res) {
 
   const wantFan = effPose === "palm" && spread > 1.25;
   if (wantFan !== fanOn) { fanOn = wantFan; newsEl.classList.toggle("fan", fanOn); if (fanOn) setGauge(0, "펼침"); }
+
+  if (detailOpen && effPose === "palm" && now > cooldownUntil) {
+    if (palmT === null) palmT = now;
+    const p = (now - palmT) / 900;
+    setGauge(p, "원문 열기");
+    if (p >= 1) { cooldownUntil = now + 1200; palmT = null; openOriginal(); }
+    return;
+  }
+  palmT = null;
 
   if (effPose === "fist" && now > cooldownUntil) {
     if (fistT === null) fistT = now;
