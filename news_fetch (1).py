@@ -1,11 +1,4 @@
-"""
-뉴스 던지기 - 뉴스 수집 스크립트 v2 (비상업 과제용)
-실행: python news_fetch.py  → news.json 생성 (index.html과 같은 저장소에 올리기)
 
-- 제목·짧은 요약·언론사·발행 시각·사진 주소·원문 링크만 저장합니다. 기사 전문은 저장하지 않습니다.
-- 사진은 원본 주소를 그대로 연결만 합니다(복사·저장 안 함).
-- 각 언론사 RSS 이용 조건을 확인하고, 공개 배포 전에 다시 검토하세요.
-"""
 import json, re, html, datetime, urllib.request
 import xml.etree.ElementTree as ET
 from email.utils import parsedate_to_datetime
