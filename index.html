@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>뉴스 던지기 v6 (진단·학습, 샘플 데이터)</title>
+<style>
+  * { box-sizing: border-box; }
+  :root { --glass: rgba(15,22,38,.6); --line: rgba(255,255,255,.18); --keep:#4ade80; --drop:#f87171; --accent:#7dd3fc; }
+  html, body { margin:0; height:100%; overflow:hidden; background:#070b14; color:#e8edf7;
+    font-family:"Pretendard","Apple SD Gothic Neo","맑은 고딕","Malgun Gothic",sans-serif; }
+  #cam { position:fixed; inset:0; width:100%; height:100%; object-fit:cover; transform:scaleX(-1); opacity:.4; filter:saturate(.8) contrast(1.05); }
+  #vignette { position:fixed; inset:0; pointer-events:none; background:radial-gradient(ellipse at 50% 35%, transparent 35%, rgba(7,11,20,.88) 100%); }
+  header { position:fixed; top:0; left:0; right:0; display:flex; justify-content:space-between; align-items:center; padding:16px 22px; z-index:10; }
+  .brand { font-weight:800; letter-spacing:-.02em; font-size:17px; } .brand span { color:var(--accent); }
+  .actions { display:flex; gap:8px; }
+  .btn { background:var(--glass); border:1px solid var(--line); color:#e8edf7; padding:8px 14px; border-radius:999px; font-size:13px; cursor:pointer; backdrop-filter:blur(10px); }
+  .btn:hover { border-color:var(--accent); } .btn.on { background:rgba(248,113,113,.25); border-color:var(--drop); }
+  .btn.rec { background:rgba(125,211,252,.2); border-color:var(--accent); }
+
+  #news { position:fixed; top:12vh; left:50%; transform:translateX(-50%); width:min(600px,84vw); height:260px; z-index:5; perspective:900px; }
+  .topic { position:absolute; top:-30px; left:4px; font-size:12px; color:#b9c6dc; } .topic b { color:var(--accent); font-weight:700; }
+  .card { position:absolute; inset:0; border-radius:20px; padding:24px 26px; background:linear-gradient(160deg,#fff 0%,#f1f5fb 100%); color:#0f1626;
+          box-shadow:0 24px 60px rgba(0,0,0,.45), inset 0 1px 0 #fff; display:flex; flex-direction:column; gap:10px;
+          transition:transform .45s cubic-bezier(.2,.8,.2,1), opacity .4s; cursor:grab; user-select:none; }
+  .card::before { content:""; position:absolute; left:26px; top:0; width:44px; height:4px; border-radius:0 0 4px 4px; background:var(--accent); }
+  .card.behind { transform:translateY(18px) scale(.93); opacity:.5; background:#dfe6f2; cursor:default; }
+  .card.behind2 { transform:translateY(34px) scale(.87); opacity:.3; background:#cfd8e8; cursor:default; }
+  #news.fan .card.behind { transform:translate(-120px,14px) rotate(-7deg); opacity:.85; }
+  #news.fan .card.behind2 { transform:translate(120px,14px) rotate(7deg); opacity:.85; }
+  .card.dragging { transition:none; cursor:grabbing; box-shadow:0 34px 70px rgba(0,0,0,.55); }
+  .card .outlet { font-size:12px; font-weight:700; color:#2563eb; }
+  .card h2 { margin:0; font-size:21px; line-height:1.38; letter-spacing:-.02em; }
+  .card p { margin:0; font-size:14px; line-height:1.6; color:#3b4659; flex:1; overflow:hidden; }
+  .card .foot { font-size:12px; color:#64748b; display:flex; justify-content:space-between; }
+  .card.detail { height:440px; top:-110px; z-index:9; }
+  .card.throw-keep { transform:translate(-80vw,-10vh) rotate(-22deg); opacity:0; }
+  .card.crumple { animation: crumple .6s ease-in forwards; }
+  @keyframes crumple { 0%{transform:scale(1) rotate(0)} 35%{transform:scale(.92,.86) rotate(-5deg) skew(4deg);border-radius:30px 8px 26px 14px} 70%{transform:scale(.45) rotate(14deg) skew(-6deg);border-radius:60px 20px 50px 30px} 100%{transform:translateY(40vh) scale(.06) rotate(40deg);opacity:0;border-radius:50%} }
+
+  .zone { position:fixed; top:34%; height:40%; width:21vw; min-width:150px; border-radius:26px; z-index:4; background:var(--glass); border:1px solid var(--line);
+          backdrop-filter:blur(8px); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; transition:border-color .25s, transform .25s, box-shadow .25s; }
+  #keepZone { left:3vw; } #dropZone { right:3vw; }
+  .zone .label { font-size:24px; font-weight:800; } .zone .hint { font-size:12px; color:#b9c6dc; }
+  #keepZone .label { color:var(--keep); } #dropZone .label { color:var(--drop); }
+  #keepZone.hot { border-color:var(--keep); transform:scale(1.03); box-shadow:0 0 30px rgba(74,222,128,.35); }
+  #dropZone.hot { border-color:var(--drop); transform:scale(1.03); box-shadow:0 0 30px rgba(248,113,113,.35); }
+
+  #cursor { position:fixed; width:64px; height:64px; margin:-32px 0 0 -32px; z-index:8; pointer-events:none; opacity:0; transition:opacity .2s; }
+  #cursor.show { opacity:1; }
+  #cursor svg { width:100%; height:100%; transform:rotate(-90deg); } #cursor circle { fill:none; stroke-width:5; stroke-linecap:round; }
+  #cursor .bg { stroke:rgba(255,255,255,.2); } #cursor .fg { stroke:var(--accent); stroke-dasharray:188; stroke-dashoffset:188; }
+  #cursor .dot { position:absolute; left:50%; top:50%; width:12px; height:12px; margin:-6px; border-radius:50%; background:#fff; box-shadow:0 0 14px var(--accent); }
+  #cursor.pinch .dot { background:var(--accent); transform:scale(1.4); }
+  #cursor .what { position:absolute; top:72px; left:50%; transform:translateX(-50%); font-size:12px; white-space:nowrap; background:rgba(0,0,0,.55); padding:3px 8px; border-radius:8px; }
+
+  #guide { position:fixed; left:50%; bottom:18px; transform:translateX(-50%); z-index:10; display:flex; gap:10px; flex-wrap:wrap; justify-content:center; }
+  .chip { background:var(--glass); border:1px solid var(--line); backdrop-filter:blur(10px); padding:8px 14px; border-radius:999px; font-size:12.5px; color:#dbe4f3; white-space:nowrap; }
+  .chip b { color:#fff; }
+  #status { position:fixed; left:50%; bottom:74px; transform:translateX(-50%); font-size:13px; color:#cbd5e6; z-index:10; text-shadow:0 1px 6px #000; white-space:nowrap; }
+  #flash { position:fixed; left:50%; top:64%; transform:translate(-50%,-50%); background:rgba(15,22,38,.88); border:1px solid var(--line); padding:10px 18px; border-radius:14px; font-size:15px; opacity:0; transition:opacity .25s; pointer-events:none; z-index:20; }
+  #flash.show { opacity:1; }
+
+  /* 진단·학습 패널 */
+  #dev { position:fixed; left:16px; top:70px; width:280px; z-index:25; background:rgba(12,18,32,.92); border:1px solid var(--line); border-radius:16px; padding:14px; font-size:12.5px; display:none; backdrop-filter:blur(12px); }
+  #dev.open { display:block; }
+  #dev h4 { margin:10px 0 6px; font-size:13px; color:var(--accent); }
+  #dev h4:first-child { margin-top:0; }
+  #dev .row { display:flex; justify-content:space-between; margin:3px 0; font-variant-numeric:tabular-nums; }
+  #dev .row b { color:#fff; }
+  #dev label { display:block; margin:6px 0 2px; color:#b9c6dc; }
+  #dev input[type=range] { width:100%; }
+  #dev select, #dev button { font-size:12px; padding:5px 8px; border-radius:8px; border:1px solid var(--line); background:#1b2540; color:#fff; margin:2px 2px 2px 0; cursor:pointer; }
+  #dev .small { color:#8ea0bd; font-size:11.5px; line-height:1.5; }
+
+  #drawer { position:fixed; top:0; right:-400px; width:380px; height:100vh; z-index:30; padding:24px; background:rgba(12,18,32,.94); border-left:1px solid var(--line); backdrop-filter:blur(16px); transition:right .35s cubic-bezier(.2,.8,.2,1); overflow-y:auto; }
+  #drawer.open { right:0; }
+  #drawer h3 { margin:0 0 4px; font-size:18px; } #drawer .sub { font-size:12px; color:#9aa8c0; margin-bottom:16px; }
+  #drawer .item { border-radius:14px; background:rgba(255,255,255,.05); padding:12px 14px; margin-bottom:10px; }
+  #drawer .item a { font-size:14px; color:#fff; font-weight:700; text-decoration:none; line-height:1.4; }
+  #drawer .item span { display:block; font-size:12px; color:#8ea0bd; margin-top:4px; }
+  #drawer .close { position:absolute; top:18px; right:18px; background:none; border:0; color:#cbd5e6; font-size:18px; cursor:pointer; }
+  #drawer .clear { margin-top:8px; background:none; border:0; color:var(--drop); font-size:12px; cursor:pointer; }
+  .empty { color:#8ea0bd; font-size:14px; }
+</style>
+</head>
+<body>
+<video id="cam" autoplay playsinline muted></video>
+<div id="vignette"></div>
+
+<header>
+  <div class="brand">뉴스 <span>던지기</span> <small style="opacity:.6;font-size:11px">v7 · 뉴스</small></div>
+  <div class="actions">
+    <button class="btn" id="camBtn">웹캠 켜기</button>
+    <button class="btn" id="devBtn">진단·학습</button>
+    <button class="btn" id="saveBtn">보관함 <span id="savedCount">0</span></button>
+  </div>
+</header>
+
+<div id="news"></div>
+<div class="zone" id="keepZone"><div class="label">보관</div><div class="hint">카드를 집어 왼쪽으로 던지기</div></div>
+<div class="zone" id="dropZone"><div class="label">버리기</div><div class="hint">카드를 집어 오른쪽으로 던지기</div></div>
+
+<div id="cursor">
+  <svg viewBox="0 0 64 64"><circle class="bg" cx="32" cy="32" r="28"/><circle class="fg" id="fg" cx="32" cy="32" r="28"/></svg>
+  <div class="dot"></div>
+  <div class="what" id="what"></div>
+</div>
+
+<div id="status">웹캠을 켜면 손 동작을 쓸 수 있습니다</div>
+<div id="guide">
+  <div class="chip"><b>🤏 집기</b> 엄지·검지를 붙여 카드 잡기</div>
+  <div class="chip"><b>💨 던지기</b> 왼쪽 보관 · 오른쪽 버리기</div>
+  <div class="chip"><b>🖐 펼치기</b> 손을 쫙 펴면 카드 부채</div>
+  <div class="chip"><b>✊ 주먹</b> 0.7초 자세히 · <b>✌ 브이</b> 0.9초 보관함</div>
+  <div class="chip"><b>키보드</b> ← 보관 · → 버리기 · Space · Enter · B · D(진단)</div>
+</div>
+<div id="flash"></div>
+
+<!-- 진단·학습 패널 -->
+<div id="dev">
+  <h4>실시간 값</h4>
+  <div class="row"><span>집기 거리 (엄지-검지)</span><b id="dPinch">-</b></div>
+  <div class="row"><span>펼침 정도</span><b id="dSpread">-</b></div>
+  <div class="row"><span>손 모양(규칙)</span><b id="dPose">-</b></div>
+  <div class="row"><span>손 모양(학습)</span><b id="dLearn">-</b></div>
+  <div class="row"><span>손 위치 x / y</span><b id="dPos">-</b></div>
+
+  <h4>집기 기준값</h4>
+  <label>붙이기 기준 <span id="vOn">0.32</span> (작을수록 더 붙여야 잡힘)</label>
+  <input type="range" id="rOn" min="0.15" max="0.6" step="0.01" value="0.32">
+  <label>놓기 기준 <span id="vOff">0.50</span></label>
+  <input type="range" id="rOff" min="0.25" max="0.9" step="0.01" value="0.5">
+  <div class="small">집기 거리 값이 붙일 때 기준보다 작아지는지 보세요. 안 잡히면 붙이기 기준을 올리세요.</div>
+
+  <h4>손 모양 녹화·학습</h4>
+  <label>녹화할 손 모양</label>
+  <select id="recLabel">
+    <option value="grab">집기 (엄지·검지 붙임)</option>
+    <option value="palm">펴기 (손 쫙 폄)</option>
+    <option value="fist">주먹</option>
+    <option value="v">브이</option>
+    <option value="other">그 밖의 모양</option>
+  </select>
+  <div><button id="recBtn">50장 녹화</button> <button id="useBtn">학습 결과 사용</button> <button id="resetBtn">학습 지우기</button></div>
+  <div class="small" id="recInfo">녹화 전: 카메라 앞에서 해당 모양을 유지한 채 녹화 버튼을 누르세요.</div>
+</div>
+
+<div id="drawer">
+  <button class="close" id="closeDrawer">✕</button>
+  <h3>보관함</h3>
+  <div class="sub">나중에 읽을 기사 목록입니다.</div>
+  <div id="savedList"></div>
+  <button class="clear" id="clearSaved">보관함 비우기</button>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+<script>
+// ---- 샘플 데이터 (실제 기사 아님) ----
+const SAMPLE_FALLBACK = [
+  { topic: "지역 도서관 야간 개방", articles: [
+    { id: "a1", outlet: "A신문", title: "[샘플] 지역 도서관, 시험 기간 야간 개방 확대", summary: "[샘플 요약] 시험 기간 동안 도서관 야간 운영 시간을 늘리는 방안이 검토되고 있다는 내용입니다.", url: "#" },
+    { id: "a2", outlet: "B방송", title: "[샘플] 도서관 야간 개방, 이용자 반응은", summary: "[샘플 요약] 학생 이용자들의 의견을 짧게 전하는 보도 형식의 샘플 문장입니다.", url: "#" },
+    { id: "a3", outlet: "C인터넷", title: "[샘플] 야간 도서관 운영, 예산 문제는", summary: "[샘플 요약] 운영 예산과 인력 문제를 다루는 샘플 문장입니다.", url: "#" } ] },
+  { topic: "대중교통 요금 조정 논의", articles: [
+    { id: "b1", outlet: "A신문", title: "[샘플] 대중교통 요금 조정안, 공청회 열린다", summary: "[샘플 요약] 요금 조정안을 두고 공청회를 연다는 내용의 샘플 문장입니다.", url: "#" },
+    { id: "b2", outlet: "D일보", title: "[샘플] 요금 인상 찬반, 시민 의견 엇갈려", summary: "[샘플 요약] 찬반 의견을 나란히 보여 주는 샘플 문장입니다.", url: "#" } ] },
+  { topic: "청소년 온라인 안전 교육 의무화", articles: [
+    { id: "c1", outlet: "B방송", title: "[샘플] 온라인 안전 교육, 학교 의무화 검토", summary: "[샘플 요약] 학교 교육과정에 온라인 안전 교육을 넣는 방안의 샘플 문장입니다.", url: "#" },
+    { id: "c2", outlet: "E뉴스", title: "[샘플] 교사들 '시간 부족' 우려", summary: "[샘플 요약] 교사 현장의 우려를 전하는 샘플 문장입니다.", url: "#" },
+    { id: "c3", outlet: "C인터넷", title: "[샘플] 해외 사례로 본 온라인 안전 교육", summary: "[샘플 요약] 해외 사례를 소개하는 샘플 문장입니다.", url: "#" } ] }
+];
+let SAMPLE = SAMPLE_FALLBACK;
+
+const STORE_KEY = "newsThrow_saved_v1";
+const TRAIN_KEY = "newsThrow_gesture_samples_v1";
+let saved = JSON.parse(localStorage.getItem(STORE_KEY) || "[]");
+let groupIdx = 0, cardIdx = 0, detailOpen = false, busy = false;
+const newsEl = document.getElementById("news");
+const savedCountEl = document.getElementById("savedCount");
+const drawer = document.getElementById("drawer");
+const savedList = document.getElementById("savedList");
+const keepZone = document.getElementById("keepZone");
+const dropZone = document.getElementById("dropZone");
+
+function currentGroup() { return SAMPLE[groupIdx]; }
+function currentArticle() { return currentGroup().articles[cardIdx]; }
+function flash(msg) {
+  const el = document.getElementById("flash");
+  el.textContent = msg; el.classList.add("show");
+  clearTimeout(flash._t); flash._t = setTimeout(() => el.classList.remove("show"), 1000);
+}
+
+function render() {
+  const g = currentGroup(), total = g.articles.length;
+  savedCountEl.textContent = saved.length;
+  if (cardIdx >= total) {
+    if (groupIdx < SAMPLE.length - 1) { groupIdx++; cardIdx = 0; return render(); }
+    newsEl.innerHTML = `<div class="card"><h2>모든 샘플 기사를 봤습니다</h2><p>보관함에서 저장한 기사를 확인하세요.</p></div>`;
+    return;
+  }
+  const a = g.articles[cardIdx];
+  const n1 = g.articles[cardIdx + 1], n2 = g.articles[cardIdx + 2];
+  newsEl.innerHTML = `
+    <div class="topic"><b>${g.topic}</b> · ${cardIdx + 1} / ${total}</div>
+    ${n2 ? `<div class="card behind2"></div>` : ""}
+    ${n1 ? `<div class="card behind"></div>` : ""}
+    <div class="card" id="card">
+      <div class="outlet">${a.outlet}</div>
+      <h2>${a.title}</h2>
+      <p>${a.summary}</p>
+      <div class="foot"><span>🤏 집어서 던지기 · ✊ 자세히</span><span>출처: ${a.outlet}</span></div>
+    </div>`;
+  detailOpen = false;
+  attachCardDrag();
+}
+
+function throwCard(dir, msg) {
+  if (busy) return;
+  const card = document.getElementById("card"); if (!card) return;
+  busy = true;
+  if (dir === "drop") card.classList.add("crumple"); else card.classList.add("throw-keep");
+  flash(msg);
+  const a = currentArticle();
+  if (dir === "keep" && a && !saved.find(s => s.id === a.id)) {
+    saved.push({ ...a, topic: currentGroup().topic });
+    localStorage.setItem(STORE_KEY, JSON.stringify(saved));
+  }
+  setTimeout(() => { cardIdx++; busy = false; render(); }, dir === "drop" ? 600 : 420);
+}
+function keep() { throwCard("keep", "보관함에 저장했습니다"); }
+function discard() { throwCard("drop", "구겨서 버렸습니다"); }
+function prev() { if (cardIdx > 0 && !busy) { cardIdx--; render(); } }
+function toggleDetail() {
+  const card = document.getElementById("card"); if (!card) return;
+  detailOpen = !detailOpen; card.classList.toggle("detail", detailOpen);
+  flash(detailOpen ? "자세히 보기" : "닫았습니다");
+}
+
+// ---- 드래그 (마우스 대체 + 손 집기 공용) ----
+let drag = null;
+function setDrag(dx, dy) {
+  const card = document.getElementById("card"); if (!card) return;
+  card.classList.add("dragging");
+  card.style.transform = `translate(${dx}px, ${dy}px) rotate(${dx * 0.05}deg)`;
+}
+function clearDrag() {
+  const card = document.getElementById("card"); if (!card) return;
+  card.classList.remove("dragging"); card.style.transform = "";
+}
+function attachCardDrag() {
+  const card = document.getElementById("card"); if (!card) return;
+  let sx0 = 0, sy0 = 0, on = false;
+  card.addEventListener("pointerdown", e => { on = true; sx0 = e.clientX; sy0 = e.clientY; drag = { mouse: true }; });
+  window.addEventListener("pointermove", e => { if (on && drag && drag.mouse) setDrag(e.clientX - sx0, e.clientY - sy0); });
+  window.addEventListener("pointerup", e => {
+    if (!on) return; on = false;
+    const dx = e.clientX - sx0; drag = null;
+    if (dx < -innerWidth * 0.25) keep(); else if (dx > innerWidth * 0.25) discard(); else clearDrag();
+  });
+}
+
+// ---- 보관함 ----
+function renderDrawer() {
+  savedList.innerHTML = saved.length === 0
+    ? `<p class="empty">아직 보관한 기사가 없습니다.</p>`
+    : saved.map(s => `<div class="item"><a href="${s.url}" target="_blank" rel="noopener">${s.title}</a><span>${s.outlet} · ${s.topic}</span></div>`).join("");
+}
+function toggleDrawer(open) {
+  drawer.classList.toggle("open", open === undefined ? !drawer.classList.contains("open") : open);
+  document.getElementById("saveBtn").classList.toggle("on", drawer.classList.contains("open"));
+  if (drawer.classList.contains("open")) renderDrawer();
+}
+document.getElementById("saveBtn").onclick = () => toggleDrawer();
+document.getElementById("closeDrawer").onclick = () => toggleDrawer(false);
+document.getElementById("clearSaved").onclick = () => {
+  if (!confirm("보관함을 비울까요?")) return;
+  saved = []; localStorage.setItem(STORE_KEY, "[]"); renderDrawer(); render();
+};
+
+// ---- 진단 패널 토글 ----
+const dev = document.getElementById("dev");
+function toggleDev() { dev.classList.toggle("open"); }
+document.getElementById("devBtn").onclick = toggleDev;
+const rOn = document.getElementById("rOn"), rOff = document.getElementById("rOff");
+rOn.oninput = () => { document.getElementById("vOn").textContent = (+rOn.value).toFixed(2); };
+rOff.oninput = () => { document.getElementById("vOff").textContent = (+rOff.value).toFixed(2); };
+
+// ---- 키보드 ----
+document.addEventListener("keydown", (e) => {
+  if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+  switch (e.key) {
+    case "ArrowLeft": e.preventDefault(); keep(); break;
+    case "ArrowRight": e.preventDefault(); discard(); break;
+    case "ArrowUp": e.preventDefault(); prev(); break;
+    case " ": e.preventDefault(); keep(); break;
+    case "Delete": discard(); break;
+    case "Enter": toggleDetail(); break;
+    case "b": case "B": toggleDrawer(); break;
+    case "d": case "D": toggleDev(); break;
+  }
+});
+
+// ---- 손 특징 (손목 기준, 손 크기로 나눔: 카메라 거리에 덜 민감) ----
+function features(lm) {
+  const s = Math.hypot(lm[9].x - lm[0].x, lm[9].y - lm[0].y) || 1;
+  const f = [];
+  for (let i = 0; i < 21; i++) f.push((lm[i].x - lm[0].x) / s, (lm[i].y - lm[0].y) / s);
+  return f;
+}
+
+// ---- 학습 데이터 (브라우저 저장) ----
+let trainSet = JSON.parse(localStorage.getItem(TRAIN_KEY) || "[]");   // [{label, f}]
+let useLearned = false;
+let recording = null;   // {label, left}
+function countsText() {
+  const c = {}; trainSet.forEach(s => c[s.label] = (c[s.label] || 0) + 1);
+  return Object.entries(c).map(([k, v]) => `${k} ${v}`).join(" · ") || "저장된 샘플 없음";
+}
+function refreshRecInfo(msg) { document.getElementById("recInfo").textContent = (msg ? msg + " / " : "") + "현재: " + countsText(); }
+refreshRecInfo();
+
+document.getElementById("recBtn").onclick = () => {
+  if (!running) { refreshRecInfo("먼저 웹캠을 켜세요"); return; }
+  recording = { label: document.getElementById("recLabel").value, left: 50 };
+  refreshRecInfo("녹화 중… 같은 손 모양을 유지하세요");
+};
+document.getElementById("useBtn").onclick = () => {
+  useLearned = !useLearned;
+  document.getElementById("useBtn").textContent = useLearned ? "학습 결과 끄기" : "학습 결과 사용";
+  refreshRecInfo(useLearned ? "학습 결과 적용 중" : "학습 결과 꺼짐");
+};
+document.getElementById("resetBtn").onclick = () => {
+  if (!confirm("녹화한 손 모양 데이터를 모두 지울까요?")) return;
+  trainSet = []; localStorage.setItem(TRAIN_KEY, "[]"); useLearned = false;
+  document.getElementById("useBtn").textContent = "학습 결과 사용";
+  refreshRecInfo("초기화됨");
+};
+
+// 가장 가까운 샘플 k=5 다수결 (kNN)
+function classify(f) {
+  if (trainSet.length < 20) return null;
+  const d = trainSet.map(s => {
+    let t = 0; for (let i = 0; i < f.length; i++) t += (f[i] - s.f[i]) ** 2;
+    return { l: s.label, d: t };
+  }).sort((a, b) => a.d - b.d).slice(0, 5);
+  const votes = {}; d.forEach(x => votes[x.l] = (votes[x.l] || 0) + 1);
+  return Object.entries(votes).sort((a, b) => b[1] - a[1])[0][0];
+}
+
+// ---- 손동작 ----
+const camBtn = document.getElementById("camBtn");
+const video = document.getElementById("cam");
+const statusEl = document.getElementById("status");
+const cursor = document.getElementById("cursor");
+const fg = document.getElementById("fg");
+const what = document.getElementById("what");
+const CIRC = 2 * Math.PI * 28;
+
+let hands = null, stream = null, running = false, seen = false;
+let sx = 0.5, sy = 0.5;
+let pinchOn = false, dragging = false, pinchStartedOnCard = false;
+let trail = [];
+let fistT = null, vT = null, cooldownUntil = 0, fanOn = false;
+let lastDev = 0;
+
+function setStatus(t) { statusEl.textContent = t; }
+function setGauge(p, label) {
+  cursor.classList.add("show");
+  fg.style.strokeDashoffset = (CIRC * (1 - Math.min(1, p))).toFixed(1);
+  what.textContent = label || "";
+}
+function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+function fingerOpen(lm, tip, pip) { return dist(lm[0], lm[tip]) > dist(lm[0], lm[pip]) * 1.12; }
+function pinchRatio(lm) { return dist(lm[4], lm[8]) / dist(lm[0], lm[9]); }
+function spreadRatio(lm) { return dist(lm[8], lm[20]) / dist(lm[0], lm[9]); }
+function poseOf(lm) {
+  const idx = fingerOpen(lm, 8, 6), mid = fingerOpen(lm, 12, 10);
+  const ring = fingerOpen(lm, 16, 14), pinky = fingerOpen(lm, 20, 18);
+  const n = [idx, mid, ring, pinky].filter(Boolean).length;
+  if (n === 0) return "fist";
+  if (idx && mid && !ring && !pinky) return "v";
+  if (n >= 3) return "palm";
+  return "other";
+}
+function velocity(now) {
+  const recent = trail.filter(p => now - p.t < 150);
+  if (recent.length < 2) return { vx: 0 };
+  const a = recent[0], b = recent[recent.length - 1];
+  return { vx: (b.x - a.x) / (Math.max(1, b.t - a.t) / 1000) };
+}
+
+function onResults(res) {
+  const now = performance.now();
+  if (!res.multiHandLandmarks || !res.multiHandLandmarks.length) {
+    if (seen) { seen = false; setStatus("손이 보이지 않습니다. 카메라 앞에 손을 보여 주세요."); }
+    cursor.classList.remove("show");
+    if (dragging) { dragging = false; drag = null; clearDrag(); }
+    pinchOn = false; trail = []; fistT = vT = null;
+    if (now - lastDev > 200) { lastDev = now; ["dPinch","dSpread","dPose","dLearn","dPos"].forEach(id => document.getElementById(id).textContent = "-"); }
+    return;
+  }
+  if (!seen) { seen = true; setStatus("손 인식 중"); }
+
+  const lm = res.multiHandLandmarks[0];
+  const tx = 1 - lm[9].x, ty = lm[9].y;
+  sx = sx * 0.6 + tx * 0.4; sy = sy * 0.6 + ty * 0.4;
+  cursor.style.left = (sx * 100) + "vw";
+  cursor.style.top = (sy * 100) + "vh";
+  trail.push({ x: sx, y: sy, t: now }); trail = trail.filter(p => now - p.t < 300);
+
+  // 녹화 중이면 특징 저장
+  if (recording) {
+    trainSet.push({ label: recording.label, f: features(lm) });
+    recording.left--;
+    if (recording.left <= 0) {
+      localStorage.setItem(TRAIN_KEY, JSON.stringify(trainSet));
+      refreshRecInfo("녹화 완료 (" + recording.label + " 50장)");
+      recording = null;
+    }
+  }
+
+  const pr = pinchRatio(lm);
+  const onV = +rOn.value, offV = +rOff.value;
+  const pinchRule = pinchOn ? pr < offV : pr < onV;
+  const spread = spreadRatio(lm);
+  const pose = poseOf(lm);
+  let learned = useLearned ? classify(features(lm)) : null;
+  // 학습 결과가 있으면 집기와 손 모양을 학습 결과로 판정
+  const pinchNow = learned ? learned === "grab" : pinchRule;
+  const effPose = learned && learned !== "grab" && learned !== "other" ? (learned === "palm" ? "palm" : learned) : pose;
+
+  cursor.classList.toggle("pinch", pinchNow);
+
+  // 진단 값 갱신 (0.15초마다)
+  if (now - lastDev > 150) {
+    lastDev = now;
+    document.getElementById("dPinch").textContent = pr.toFixed(2) + (pinchNow ? " (집음)" : "");
+    document.getElementById("dSpread").textContent = spread.toFixed(2);
+    document.getElementById("dPose").textContent = pose;
+    document.getElementById("dLearn").textContent = learned ? learned : (useLearned ? "데이터 부족" : "꺼짐");
+    document.getElementById("dPos").textContent = sx.toFixed(2) + " / " + sy.toFixed(2);
+  }
+
+  if (pinchNow && !pinchOn) pinchStartedOnCard = !!document.getElementById("card") && sy < 0.62 && sy > 0.12;
+  pinchOn = pinchNow;
+
+  if (pinchNow && pinchStartedOnCard && !busy) {
+    if (!dragging) { dragging = true; drag = { hand: true, x0: sx, y0: sy }; }
+    setDrag((sx - drag.x0) * innerWidth, (sy - drag.y0) * innerHeight);
+    keepZone.classList.toggle("hot", sx < 0.3);
+    dropZone.classList.toggle("hot", sx > 0.7);
+    setGauge(0, "던지는 중");
+    return;
+  }
+
+  if (dragging) {
+    dragging = false;
+    keepZone.classList.remove("hot"); dropZone.classList.remove("hot");
+    const { vx } = velocity(now);
+    const dxPx = (sx - drag.x0) * innerWidth;
+    drag = null;
+    if (sx < 0.3 || vx < -0.9 || dxPx < -innerWidth * 0.2) { cooldownUntil = now + 500; keep(); }
+    else if (sx > 0.7 || vx > 0.9 || dxPx > innerWidth * 0.2) { cooldownUntil = now + 500; discard(); }
+    else clearDrag();
+    pinchStartedOnCard = false;
+    return;
+  }
+
+  const wantFan = effPose === "palm" && spread > 1.25;
+  if (wantFan !== fanOn) { fanOn = wantFan; newsEl.classList.toggle("fan", fanOn); if (fanOn) setGauge(0, "펼침"); }
+
+  if (effPose === "fist" && now > cooldownUntil) {
+    if (fistT === null) fistT = now;
+    const p = (now - fistT) / 700;
+    setGauge(p, "자세히 보기");
+    if (p >= 1) { cooldownUntil = now + 1000; fistT = null; toggleDetail(); }
+    vT = null; return;
+  }
+  fistT = null;
+
+  if (effPose === "v" && now > cooldownUntil) {
+    if (vT === null) vT = now;
+    const p = (now - vT) / 900;
+    setGauge(p, "보관함");
+    if (p >= 1) { cooldownUntil = now + 1000; vT = null; toggleDrawer(); }
+    return;
+  }
+  vT = null;
+  setGauge(0, "");
+}
+
+async function startCam() {
+  try {
+    setStatus("웹캠과 손 인식 모델을 불러오는 중...");
+    if (typeof Hands === "undefined") throw new Error("손 인식 라이브러리를 불러오지 못했습니다(인터넷 또는 학교망 차단 가능).");
+    stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 960 }, height: { ideal: 540 }, facingMode: "user" }, audio: false });
+    video.srcObject = stream;
+    await video.play();
+    hands = new Hands({ locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}` });
+    hands.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
+    hands.onResults(onResults);
+    running = true;
+    camBtn.textContent = "웹캠 끄기"; camBtn.classList.add("on");
+    setStatus("손을 카메라 앞에 보여 주세요");
+    loop();
+  } catch (err) {
+    setStatus("웹캠을 켤 수 없습니다: " + err.message + " 키보드로 계속 사용하세요.");
+    stopCam(true);
+  }
+}
+async function loop() {
+  if (!running) return;
+  if (video.readyState >= 2) { try { await hands.send({ image: video }); } catch (e) {} }
+  requestAnimationFrame(loop);
+}
+function stopCam(failed) {
+  running = false; recording = null;
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = null; seen = false; dragging = false; drag = null; clearDrag();
+  cursor.classList.remove("show");
+  camBtn.textContent = "웹캠 켜기"; camBtn.classList.remove("on");
+  if (!failed) setStatus("웹캠을 껐습니다. 키보드로 계속 사용할 수 있습니다.");
+}
+camBtn.onclick = () => (running ? stopCam(false) : startCam());
+
+// 뉴스 파일 읽기 (news_fetch.py로 만든 news.json). 없으면 샘플로 표시
+fetch("news.json", { cache: "no-store" })
+  .then(r => { if (!r.ok) throw new Error("no file"); return r.json(); })
+  .then(d => {
+    const groups = {};
+    d.items.forEach(it => {
+      if (!groups[it.category]) groups[it.category] = { topic: it.category, articles: [] };
+      groups[it.category].articles.push({ id: it.id, outlet: it.outlet, title: it.title, summary: it.summary, url: it.url });
+    });
+    const arr = Object.values(groups);
+    if (arr.length) { SAMPLE = arr; groupIdx = 0; cardIdx = 0; render(); flash("최신 뉴스 " + d.items.length + "건"); }
+  })
+  .catch(() => flash("news.json이 없어 샘플로 보여 줍니다"))
+  .finally(() => render());
+render();
+</script>
+</body>
+</html>
