@@ -1,11 +1,9 @@
-# 저장소 경로에 그대로 추가: .github/workflows/news.yml
-# 1시간마다 뉴스 RSS를 읽어 news.json을 갱신하고 저장소에 커밋합니다.
 name: update-news
 
 on:
   schedule:
-    - cron: "0 * * * *"     # 매시 정각 (UTC 기준, GitHub 예약 실행은 몇 분 늦을 수 있음)
-  workflow_dispatch:        # 'Actions' 탭에서 수동 실행 버튼
+    - cron: "0 * * * *"
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -14,18 +12,25 @@ jobs:
   fetch:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: 저장소 가져오기
+        uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
+      - name: 파이썬 설치
+        uses: actions/setup-python@v5
         with:
           python-version: "3.11"
 
       - name: 뉴스 수집
         run: python news_fetch.py
 
-      - name: 변경 사항 커밋
+      - name: 변경된 뉴스 저장
         run: |
           git config user.name "news-bot"
           git config user.email "news-bot@users.noreply.github.com"
           git add news.json
-          git diff --cached --quiet || (git commit -m "news: update $(date -u +%Y-%m-%dT%H:%MZ)" && git push)
+          if git diff --cached --quiet; then
+            echo "변경 없음"
+          else
+            git commit -m "news update"
+            git push
+          fi
