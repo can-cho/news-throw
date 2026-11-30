@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>뉴스 던지기 (프로토타입)</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: "맑은 고딕", "Malgun Gothic", sans-serif;
+    background: #f4f5f7; color: #222; min-height: 100vh;
+    display: flex; flex-direction: column;
+  }
+  header {
+    background: #1f2a44; color: #fff; padding: 14px 24px;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  header h1 { font-size: 18px; margin: 0; }
+  header small { opacity: .75; font-size: 12px; }
+  #saveBtn {
+    background: #fff; color: #1f2a44; border: 0; padding: 8px 14px;
+    border-radius: 6px; cursor: pointer; font-weight: bold;
+  }
+  main { flex: 1; padding: 24px; max-width: 760px; width: 100%; margin: 0 auto; }
+  .topic {
+    font-size: 15px; font-weight: bold; color: #1f2a44; margin-bottom: 4px;
+  }
+  .progress { font-size: 13px; color: #666; margin-bottom: 14px; }
+  .stack { position: relative; height: 300px; }
+  .card {
+    position: absolute; inset: 0; background: #fff; border-radius: 12px;
+    padding: 24px; box-shadow: 0 4px 14px rgba(0,0,0,.1);
+    display: flex; flex-direction: column; gap: 10px;
+    transition: transform .25s, opacity .25s;
+  }
+  .card .outlet { font-size: 13px; color: #3a6ea5; font-weight: bold; }
+  .card h2 { font-size: 19px; margin: 0; line-height: 1.4; }
+  .card p { font-size: 14px; line-height: 1.6; color: #444; margin: 0; flex: 1; }
+  .card a { font-size: 13px; color: #3a6ea5; }
+  .card .mark {
+    position: absolute; top: 14px; right: 14px; font-size: 13px;
+    font-weight: bold; padding: 4px 8px; border-radius: 4px; display: none;
+  }
+  .card.saved .mark { display: block; background: #e3f5e7; color: #1e7b34; }
+  .card.discarded .mark { display: block; background: #fbe5e5; color: #a52a2a; }
+  .card.out-left { transform: translateX(-120%) rotate(-8deg); opacity: 0; }
+  .card.out-right { transform: translateX(120%) rotate(8deg); opacity: 0; }
+  .card.crumpled { transform: scale(.2) rotate(20deg); opacity: 0; }
+  .hint {
+    margin-top: 16px; font-size: 13px; color: #555; background: #fff;
+    padding: 10px 14px; border-radius: 8px;
+  }
+  .hint kbd {
+    background: #eee; border: 1px solid #bbb; border-radius: 4px;
+    padding: 1px 6px; font-family: inherit; font-size: 12px;
+  }
+  .nav { display: flex; gap: 8px; margin-top: 14px; }
+  .nav button {
+    flex: 1; padding: 10px; border: 1px solid #c8ccd4; background: #fff;
+    border-radius: 8px; cursor: pointer; font-size: 14px;
+  }
+  .nav button.keep { border-color: #1e7b34; color: #1e7b34; }
+  .nav button.drop { border-color: #a52a2a; color: #a52a2a; }
+  .done { text-align: center; padding: 60px 0; color: #555; }
+  /* 보관함 */
+  #drawer {
+    position: fixed; top: 0; right: -380px; width: 360px; height: 100vh;
+    background: #fff; box-shadow: -4px 0 14px rgba(0,0,0,.15);
+    transition: right .25s; padding: 20px; overflow-y: auto; z-index: 10;
+  }
+  #drawer.open { right: 0; }
+  #drawer h3 { margin: 0 0 12px; font-size: 16px; }
+  #drawer .item { border-bottom: 1px solid #eee; padding: 10px 0; }
+  #drawer .item a { font-size: 14px; color: #1f2a44; font-weight: bold; text-decoration: none; }
+  #drawer .item span { display: block; font-size: 12px; color: #777; margin-top: 3px; }
+  #drawer .close { float: right; border: 0; background: none; font-size: 18px; cursor: pointer; }
+  #drawer .clear { margin-top: 12px; font-size: 12px; color: #a52a2a; background: none; border: 0; cursor: pointer; }
+  .empty { color: #888; font-size: 14px; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>뉴스 던지기 <small>(프로토타입 · 샘플 데이터)</small></h1>
+  </div>
+  <button id="saveBtn">보관함 (<span id="savedCount">0</span>)</button>
+</header>
+
+<main>
+  <div id="app"></div>
+  <div class="hint">
+    <kbd>→</kbd> 다음 · <kbd>←</kbd> 이전 · <kbd>Space</kbd> 저장 · <kbd>Delete</kbd> 버리기 · <kbd>Enter</kbd> 원문 열기 · <kbd>B</kbd> 보관함
+  </div>
+</main>
+
+<div id="drawer">
+  <button class="close" id="closeDrawer">✕</button>
+  <h3>보관함</h3>
+  <div id="savedList"></div>
+  <button class="clear" id="clearSaved">보관함 비우기</button>
+</div>
+
+<script>
+// ---- 샘플 데이터 (실제 기사 아님. 실제 RSS 연동 전 개발용) ----
+// 같은 사건(topic)을 여러 언론사(outlet)가 다룬 형태를 흉내 낸 가짜 데이터
+const SAMPLE = [
+  {
+    topic: "샘플 주제 A: 지역 도서관 야간 개방",
+    articles: [
+      { id: "a1", outlet: "A신문", title: "[샘플] 지역 도서관, 시험 기간 야간 개방 확대", summary: "[샘플 요약] 시험 기간 동안 도서관 야간 운영 시간을 늘리는 방안이 검토되고 있다는 내용입니다.", url: "#" },
+      { id: "a2", outlet: "B방송", title: "[샘플] 도서관 야간 개방, 이용자 반응은", summary: "[샘플 요약] 학생 이용자들의 의견을 짧게 전하는 보도 형식의 샘플 문장입니다.", url: "#" },
+      { id: "a3", outlet: "C인터넷", title: "[샘플] 야간 도서관 운영, 예산 문제는", summary: "[샘플 요약] 운영 예산과 인력 문제를 다루는 샘플 문장입니다.", url: "#" }
+    ]
+  },
+  {
+    topic: "샘플 주제 B: 대중교통 요금 조정 논의",
+    articles: [
+      { id: "b1", outlet: "A신문", title: "[샘플] 대중교통 요금 조정안, 공청회 열린다", summary: "[샘플 요약] 요금 조정안을 두고 공청회를 연다는 내용의 샘플 문장입니다.", url: "#" },
+      { id: "b2", outlet: "D일보", title: "[샘플] 요금 인상 찬반, 시민 의견 엇갈려", summary: "[샘플 요약] 찬반 의견을 나란히 보여 주는 샘플 문장입니다.", url: "#" }
+    ]
+  },
+  {
+    topic: "샘플 주제 C: 청소년 온라인 안전 교육 의무화",
+    articles: [
+      { id: "c1", outlet: "B방송", title: "[샘플] 온라인 안전 교육, 학교 의무화 검토", summary: "[샘플 요약] 학교 교육과정에 온라인 안전 교육을 넣는 방안의 샘플 문장입니다.", url: "#" },
+      { id: "c2", outlet: "E뉴스", title: "[샘플] 교사들 '시간 부족' 우려", summary: "[샘플 요약] 교사 현장의 우려를 전하는 샘플 문장입니다.", url: "#" },
+      { id: "c3", outlet: "C인터넷", title: "[샘플] 해외 사례로 본 온라인 안전 교육", summary: "[샘플 요약] 해외 사례를 소개하는 샘플 문장입니다.", url: "#" }
+    ]
+  }
+];
+
+// ---- 상태 ----
+const STORE_KEY = "newsThrow_saved_v1";
+let saved = JSON.parse(localStorage.getItem(STORE_KEY) || "[]");   // 보관된 기사 객체 목록
+let groupIdx = 0;   // 현재 묶음
+let cardIdx = 0;    // 현재 묶음 안 카드 위치
+let decided = {};   // id -> "saved" | "discarded"
+
+const app = document.getElementById("app");
+const savedCountEl = document.getElementById("savedCount");
+const drawer = document.getElementById("drawer");
+const savedList = document.getElementById("savedList");
+
+function currentGroup() { return SAMPLE[groupIdx]; }
+
+function render() {
+  const g = currentGroup();
+  const total = g.articles.length;
+  if (cardIdx >= total) {
+    app.innerHTML = `
+      <div class="topic">${g.topic}</div>
+      <div class="done">
+        <p>이 묶음의 기사를 모두 봤습니다.</p>
+        <div class="nav">
+          <button id="prevGroup">이전 묶음</button>
+          <button id="nextGroup">다음 묶음</button>
+        </div>
+      </div>`;
+    bindGroupNav();
+    savedCountEl.textContent = saved.length;
+    return;
+  }
+  const a = g.articles[cardIdx];
+  const cls = decided[a.id] === "saved" ? "saved" : decided[a.id] === "discarded" ? "discarded" : "";
+  const mark = cls === "saved" ? "저장됨" : cls === "discarded" ? "버림" : "";
+  app.innerHTML = `
+    <div class="topic">${g.topic}</div>
+    <div class="progress">묶음 ${groupIdx + 1}/${SAMPLE.length} · 기사 ${cardIdx + 1}/${total}</div>
+    <div class="stack">
+      <div class="card ${cls}" id="card">
+        <span class="mark">${mark}</span>
+        <div class="outlet">${a.outlet}</div>
+        <h2>${a.title}</h2>
+        <p>${a.summary}</p>
+        <a href="${a.url}" target="_blank" rel="noopener">원문 열기 ↗ (샘플: 링크 없음)</a>
+      </div>
+    </div>
+    <div class="nav">
+      <button class="drop" id="btnDrop">버리기 (Delete)</button>
+      <button id="btnPrev">← 이전</button>
+      <button id="btnNext">다음 →</button>
+      <button class="keep" id="btnKeep">저장 (Space)</button>
+    </div>`;
+  document.getElementById("btnDrop").onclick = discard;
+  document.getElementById("btnKeep").onclick = keep;
+  document.getElementById("btnPrev").onclick = prev;
+  document.getElementById("btnNext").onclick = next;
+  savedCountEl.textContent = saved.length;
+}
+
+function bindGroupNav() {
+  document.getElementById("prevGroup").onclick = () => {
+    if (groupIdx > 0) { groupIdx--; cardIdx = 0; render(); }
+  };
+  document.getElementById("nextGroup").onclick = () => {
+    if (groupIdx < SAMPLE.length - 1) { groupIdx++; cardIdx = 0; render(); }
+  };
+}
+
+function currentArticle() {
+  const g = currentGroup();
+  return g.articles[cardIdx];
+}
+
+function animateOut(dir, cb) {
+  const card = document.getElementById("card");
+  if (!card) return cb();
+  card.classList.add(dir);
+  setTimeout(cb, 250);
+}
+
+function next() {
+  const total = currentGroup().articles.length;
+  if (cardIdx < total) animateOut("out-left", () => { cardIdx++; render(); });
+}
+function prev() {
+  if (cardIdx > 0) { cardIdx--; render(); }
+}
+function keep() {
+  const a = currentArticle();
+  if (!a) return;
+  decided[a.id] = "saved";
+  if (!saved.find(s => s.id === a.id)) {
+    saved.push({ ...a, topic: currentGroup().topic });
+    localStorage.setItem(STORE_KEY, JSON.stringify(saved));
+  }
+  animateOut("out-right", () => { cardIdx++; render(); });
+}
+function discard() {
+  const a = currentArticle();
+  if (!a) return;
+  decided[a.id] = "discarded";
+  animateOut("crumpled", () => { cardIdx++; render(); });
+}
+
+// ---- 보관함 ----
+function renderDrawer() {
+  if (saved.length === 0) {
+    savedList.innerHTML = `<p class="empty">아직 저장한 기사가 없습니다.</p>`;
+    return;
+  }
+  savedList.innerHTML = saved.map(s => `
+    <div class="item">
+      <a href="${s.url}" target="_blank" rel="noopener">${s.title}</a>
+      <span>${s.outlet} · ${s.topic}</span>
+    </div>`).join("");
+}
+function toggleDrawer(open) {
+  drawer.classList.toggle("open", open);
+  if (open) renderDrawer();
+}
+document.getElementById("saveBtn").onclick = () => toggleDrawer(!drawer.classList.contains("open"));
+document.getElementById("closeDrawer").onclick = () => toggleDrawer(false);
+document.getElementById("clearSaved").onclick = () => {
+  if (!confirm("보관함을 비울까요?")) return;
+  saved = [];
+  localStorage.setItem(STORE_KEY, "[]");
+  renderDrawer();
+  savedCountEl.textContent = 0;
+};
+
+// ---- 키보드 (F3) ----
+document.addEventListener("keydown", (e) => {
+  if (e.target.tagName === "INPUT") return;
+  switch (e.key) {
+    case "ArrowRight": e.preventDefault(); next(); break;
+    case "ArrowLeft": e.preventDefault(); prev(); break;
+    case " ": e.preventDefault(); keep(); break;
+    case "Delete": e.preventDefault(); discard(); break;
+    case "Enter": {
+      const a = currentArticle();
+      if (a && a.url && a.url !== "#") window.open(a.url, "_blank", "noopener");
+      break;
+    }
+    case "b": case "B": toggleDrawer(!drawer.classList.contains("open")); break;
+    case "Escape": toggleDrawer(false); break;
+  }
+});
+
+render();
+</script>
+</body>
+</html>
