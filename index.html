@@ -198,9 +198,15 @@ async function loadNews() {
     const r = await fetch("news.json?t=" + Date.now());
     if (!r.ok) throw new Error(r.status);
     const j = await r.json();
-    articles = j.articles || [];
-    updated = j.updated || "";
-    setStatus(`뉴스 ${articles.length}건 · 업데이트 ${updated}`);
+    // 두 형식 모두 허용: {"articles":[...]} 또는 [...]
+    const list = Array.isArray(j) ? j : (j.articles || []);
+    updated = Array.isArray(j) ? "" : (j.updated || "");
+    articles = list.filter(a => a && a.title).map(a => ({
+      outlet: a.outlet || "", title: a.title, url: a.url || "",
+      summary: a.summary || "", summary_long: a.summary_long || a.summary || "",
+      image: a.image || "", published: a.published || "", group: a.group || 0
+    }));
+    setStatus(`뉴스 ${articles.length}건${updated ? " · 업데이트 " + updated : ""}`);
   } catch (e) {
     articles = SAMPLE;
     setStatus("news.json을 못 읽어 샘플을 보여 줍니다");
@@ -217,7 +223,9 @@ function renderStack() {
   const stack = $("news");
   stack.innerHTML = "";
   if (idx >= queue.length) {
-    stack.innerHTML = `<div class="end">모든 뉴스를 봤습니다. 보관함에서 다시 읽을 수 있습니다.</div>`;
+    stack.innerHTML = articles.length
+      ? `<div class="end">모든 뉴스를 봤습니다. 보관함에서 다시 읽을 수 있습니다.</div>`
+      : `<div class="end">뉴스가 없습니다. news.json과 Actions 실행 결과를 확인하세요.</div>`;
     $("topic").textContent = "";
     return;
   }
