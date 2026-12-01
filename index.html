@@ -148,7 +148,7 @@
     <button data-rec="pinch">집기 50장</button><button data-rec="open">펴기 50장</button><button data-rec="fist">주먹 50장</button>
     <button data-rec="v">브이 50장</button><button data-rec="other">기타 50장</button>
   </div>
-  <label style="display:block;margin-top:8px">집기 기준 (엄지·검지 거리, 낮을수록 엄격) <b id="pThV">0.50</b><input type="range" id="pTh" min="0.20" max="0.90" step="0.02" value="0.50"></label>
+  <label style="display:block;margin-top:8px">집기 기준 (엄지·검지 거리, 낮을수록 엄격) <b id="pThV">0.32</b><input type="range" id="pTh" min="0.15" max="0.60" step="0.01" value="0.32"></label>
   <div class="small">엄지·검지를 붙였을 때 "집기 거리" 값을 보고, 붙였을 때 값보다 조금 큰 곳으로 맞추세요.</div>
   <label style="display:block;margin-top:8px"><input type="checkbox" id="useLearned"> 학습 결과 사용 (샘플이 라벨당 10개 이상일 때만)</label>
   <button id="clearLearn" style="margin-top:6px">학습 지우기</button>
@@ -383,9 +383,7 @@ function heur(lm) {
   const idx = ext(8, 6), mid = ext(12, 10), ring = ext(16, 14), pky = ext(20, 18);
   const n = [idx, mid, ring, pky].filter(Boolean).length;
   let pose = "other";
-  const th = stable === "pinch" ? pinchTh * 1.3 : pinchTh;  // 잡는 중에는 기준을 느슨하게
-  if (pinch < th && !mid && !ring && !pky) pose = "pinch";
-  else if (n === 4) pose = "open";
+  if (n === 4) pose = "open";
   else if (n === 0) pose = "fist";
   else if (idx && mid && !ring && !pky) pose = "v";
   return { pose, pinch, n };
@@ -410,7 +408,8 @@ function learned(f) {
 
 // ---------- 손 인식: 상태 머신 ----------
 let stable = "none", cand = "none", candN = 0;
-let pinchTh = 0.5;
+let pinchTh = 0.32;   // 켜는 기준 (v6과 동일)
+let pinchOn = false;  // 집기 상태 (히스테리시스)
 $("pTh").oninput = e => { pinchTh = +e.target.value; $("pThV").textContent = pinchTh.toFixed(2); };
 let grab = null;             // { hist:[[x,y,t]], lost, lastX, lastY }
 let holdName = null, holdStart = 0, cooldownUntil = 0;
@@ -430,11 +429,16 @@ function onResults(res) {
   const h = heur(lm);
   const f = feats(lm);
   const ln = learned(f);
-  const raw = ln || h.pose;
+  const pr = h.pinch, onV = pinchTh, offV = pinchTh + 0.18;
+  pinchOn = pinchOn ? pr < offV : pr < onV;   // 켜는 기준과 끄는 기준을 따로 둠
+  const raw = pinchOn ? "pinch" : (ln || h.pose);
 
-  // 4프레임 연속으로 같아야 자세로 인정 (떨림 방지)
-  if (raw === cand) candN++; else { cand = raw; candN = 1; }
-  if (candN >= 4) stable = cand;
+  // 집기는 즉시 반응, 나머지 자세는 4프레임 연속일 때만 인정
+  if (raw === "pinch") { stable = "pinch"; cand = "pinch"; candN = 4; }
+  else {
+    if (raw === cand) candN++; else { cand = raw; candN = 1; }
+    if (candN >= 4) stable = cand;
+  }
 
   const x = (1 - lm[9].x) * W(), y = lm[9].y * H();
   $("cursor").classList.add("show");
@@ -454,8 +458,11 @@ function handle(pose, x, y, now) {
     else { grab.lost = 0; moveGrab(x, y, now); }
     return;
   }
-  if (pose === "pinch" && now > cooldownUntil && currentCard() && !modalOpen && !$("drawer").classList.contains("open")) {
-    startGrab(x, y, now); return;
+  if (pose === "pinch") {
+    holdName = null; setGauge(0, "");
+    const inCard = y > H() * 0.12 && y < H() * 0.62;
+    if (now > cooldownUntil && inCard && currentCard() && !modalOpen && !$("drawer").classList.contains("open")) startGrab(x, y, now);
+    return;   // 집는 중에는 주먹·브이 판정을 하지 않음
   }
   // 펴기: 펴 있는 동안 뒤 카드가 부채로 펼쳐짐
   $("news").classList.toggle("fan", pose === "open");
