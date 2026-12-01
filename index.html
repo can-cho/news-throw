@@ -148,6 +148,8 @@
     <button data-rec="pinch">집기 50장</button><button data-rec="open">펴기 50장</button><button data-rec="fist">주먹 50장</button>
     <button data-rec="v">브이 50장</button><button data-rec="other">기타 50장</button>
   </div>
+  <label style="display:block;margin-top:8px">집기 기준 (엄지·검지 거리, 낮을수록 엄격) <b id="pThV">0.50</b><input type="range" id="pTh" min="0.20" max="0.90" step="0.02" value="0.50"></label>
+  <div class="small">엄지·검지를 붙였을 때 "집기 거리" 값을 보고, 붙였을 때 값보다 조금 큰 곳으로 맞추세요.</div>
   <label style="display:block;margin-top:8px"><input type="checkbox" id="useLearned"> 학습 결과 사용 (샘플이 라벨당 10개 이상일 때만)</label>
   <button id="clearLearn" style="margin-top:6px">학습 지우기</button>
   <div class="small" id="recInfo">녹화 버튼을 누른 뒤 같은 손 모양을 유지하세요.</div>
@@ -381,7 +383,8 @@ function heur(lm) {
   const idx = ext(8, 6), mid = ext(12, 10), ring = ext(16, 14), pky = ext(20, 18);
   const n = [idx, mid, ring, pky].filter(Boolean).length;
   let pose = "other";
-  if (pinch < 0.3 && !mid && !ring && !pky) pose = "pinch";
+  const th = stable === "pinch" ? pinchTh * 1.3 : pinchTh;  // 잡는 중에는 기준을 느슨하게
+  if (pinch < th && !mid && !ring && !pky) pose = "pinch";
   else if (n === 4) pose = "open";
   else if (n === 0) pose = "fist";
   else if (idx && mid && !ring && !pky) pose = "v";
@@ -407,6 +410,8 @@ function learned(f) {
 
 // ---------- 손 인식: 상태 머신 ----------
 let stable = "none", cand = "none", candN = 0;
+let pinchTh = 0.5;
+$("pTh").oninput = e => { pinchTh = +e.target.value; $("pThV").textContent = pinchTh.toFixed(2); };
 let grab = null;             // { hist:[[x,y,t]], lost, lastX, lastY }
 let holdName = null, holdStart = 0, cooldownUntil = 0;
 let recLabel = null, recCount = 0;
