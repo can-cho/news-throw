@@ -1,5 +1,5 @@
 """
-뉴스 던지기 - 뉴스 수집 스크립트 v3 (비상업 과제용)
+뉴스 던지기 - 뉴스 수집 스크립트 v4 (비상업 과제용)
 실행: python news_fetch.py  -> news.json 생성 (index.html과 같은 저장소에 올리기)
 
 - 제목, 짧은 요약(RSS 설명), 자세한 요약(기사 페이지의 og:description 메타 설명),
@@ -74,7 +74,8 @@ def group_articles(arts):
             if b["group"] or b["outlet"] == a["outlet"]:
                 continue
             wb = words(b["title"])
-            if wa and wb and len(wa & wb) / len(wa | wb) >= 0.25:
+            common = len(wa & wb)
+            if wa and wb and (common >= 2 or common / len(wa | wb) >= 0.2):
                 b["group"] = gid
     # 한 사건에 한 언론사만 있으면 묶음이 아니므로 0으로 되돌림
     count = {}
@@ -110,7 +111,8 @@ def main():
                 "title": title,
                 "url": link,
                 "summary": clean(desc, 120),
-                "summary_long": clean(long_desc or desc, 400),
+                # 기사 페이지 설명이 RSS 설명보다 길 때만 쓰고, 아니면 RSS 설명(최대 300자)을 씀
+                "summary_long": clean(long_desc, 400) if len(long_desc) > len(desc) + 20 else clean(desc, 300),
                 "image": rss_image(it) or og_img,
                 "published": when,
             })
