@@ -178,6 +178,9 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt
 
 // ---------- 저장 상태 ----------
 let saved = JSON.parse(localStorage.getItem("nt_saved") || "[]");
+let seen = new Set(JSON.parse(localStorage.getItem("nt_seen") || "[]"));  // 본 기사(넘기거나 버린 기사)
+const keyOf = a => a.url || a.title;
+const saveSeen = () => localStorage.setItem("nt_seen", JSON.stringify([...seen].slice(-3000)));
 let favs  = JSON.parse(localStorage.getItem("nt_favs")  || "[]");
 let samples = JSON.parse(localStorage.getItem("nt_samples") || "[]");
 const persist = () => {
@@ -208,13 +211,14 @@ async function loadNews() {
       summary: a.summary || "", summary_long: a.summary_long || a.summary || "",
       image: a.image || "", published: a.published || "", group: a.group || 0
     }));
-    setStatus(`뉴스 ${articles.length}건${updated ? " · 업데이트 " + updated : ""}`);
+    setStatus(`뉴스 ${articles.length}건 (본 기사 제외 ${articles.filter(a => seen.has(keyOf(a))).length}건)${updated ? " · 업데이트 " + updated : ""}`);
   } catch (e) {
     articles = SAMPLE;
     setStatus("news.json을 못 읽어 샘플을 보여 줍니다");
   }
   // 같은 사건은 가까이 놓고, 나머지는 원래 순서
-  queue = [...articles].sort((a, b) => (b.group ? 1 : 0) - (a.group ? 1 : 0) || a.group - b.group);
+  // 이미 본 기사는 빼고, 같은 사건은 가까이 놓음
+  queue = articles.filter(a => !seen.has(keyOf(a))).sort((a, b) => (b.group ? 1 : 0) - (a.group ? 1 : 0) || a.group - b.group);
   idx = 0;
   renderStack();
 }
@@ -280,7 +284,11 @@ function dropCurrent(anim = true) {
   else next();
 }
 
-function next() { detailOpen = false; idx++; renderStack(); }
+function next() {
+  const a = queue[idx];
+  if (a) { seen.add(keyOf(a)); saveSeen(); }   // 넘기거나 버린 기사는 다음부터 안 나옴
+  detailOpen = false; idx++; renderStack();
+}
 
 function toggleFav(a = queue[idx]) {
   if (!a) return;
@@ -577,6 +585,9 @@ async function loop() {
   }
   requestAnimationFrame(loop);
 }
+
+// R 키: 뉴스 다시 받아오기 (본 기사는 계속 제외)
+document.addEventListener("keydown", e => { if (e.key === "r" || e.key === "R") { if (!e.target.matches("input,textarea")) loadNews(); } });
 
 (async function init() {
   loadNews();
